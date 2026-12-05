@@ -1,0 +1,146 @@
+GitHub 代码仓库创建与上传指南
+================================
+
+重要：GitHub 仓库只上传源码与文档，不上传安装包。
+当前参赛安装包内置测试 Access Secret，绝不能放进 GitHub。
+
+一、上传前安全检查
+------------------
+
+确认以下内容不会被上传：
+
+- .env、.env.local、secret.json
+- release/、release-v101/、release-submit/
+- submission/（里面有内置密钥的安装包）
+- node_modules/、dist/、output/、logs/
+- 任何用户数据、缓存、日志、截图中的密钥
+
+项目根目录的 .gitignore 已经配置好上述排除规则。
+但仍要在上传前检查文件列表，不能只依赖 .gitignore。
+
+二、方式 A：GitHub Desktop（推荐，最简单）
+------------------------------------------
+
+1. 下载并安装 GitHub Desktop：
+   https://desktop.github.com/
+
+2. 使用你的 GitHub 账号登录。
+
+3. 【重要】不要用首页的 "Create a new repository"。
+   那个对话框会在 Local path 下新建一个以仓库名命名的空文件夹
+   （例如 ...\zhihu-ball-desktop\zhihu-companion），
+   里面没有任何现有项目代码，不是我们要的。
+   如果已经打开该对话框，请点 Cancel 关掉。
+
+4. 在 GitHub Desktop 中选择：
+   File → Add local repository（添加本地已有的仓库）
+
+5. Local path 选择项目目录（注意末尾是 app，不是它的父目录）：
+   C:\Users\x'x'x\AppData\Roaming\raccoon-enterprise-zhihu\workspace\zhihu-ball-desktop\app
+
+   本项目已在此目录执行过 git init（分支 main），
+   GitHub Desktop 会直接识别为仓库，不会再提示
+   "Create a repository here"。
+
+6. 在 Changes 标签页检查即将上传的文件。
+   正常情况下应看到：
+   - README.md
+   - package.json
+   - package-lock.json
+   - src/
+   - electron/
+   - index.html
+   - tsconfig.json
+   - vite.config.ts
+   - .gitignore
+   - .env.example
+   - 使用说明.txt
+   - GitHub上传指南.txt
+
+   不应该看到：
+   - .env
+   - node_modules/
+   - dist/
+   - release*/
+   - submission/（内置密钥的参赛包）
+   - outputs/（含 78.9 MB 下载站 ZIP 与 275.6 MB 第三方安装包）
+   - output/、logs/
+   - .workbuddy/（本地工作记录）
+   - 任何 .zip / .exe / .genie 文件
+
+   当前 .gitignore 已排除上述全部内容；正常清单约 26 个源码与文档文件。
+
+7. 填写提交说明，例如：
+   Initial commit: Zhihu Companion v1.0.2
+
+8. 点击 Commit to main。
+
+9. 点击 Publish repository。
+   - Name：zhihu-companion
+   - 建议选择 Public，方便评委查看
+   - 取消勾选 Keep this code private（如果需要公开）
+
+10. 发布后打开 GitHub 仓库页面，确认文件列表正确。
+
+三、方式 B：命令行上传
+----------------------
+
+适合已经安装 Git 的用户。
+
+1. 安装 Git for Windows：
+   https://git-scm.com/download/win
+
+2. 在项目目录打开 Git Bash。
+
+3. 初始化仓库：
+   git init
+
+4. 添加文件：
+   git add .
+
+5. 检查文件列表：
+   git status
+
+   重点确认 .env、release、submission、node_modules 没有出现。
+
+6. 提交：
+   git commit -m "Initial commit: Zhihu Companion v1.0.2"
+
+7. 在 GitHub 网站手动创建一个空仓库：
+   - Repository name：zhihu-companion
+   - 不要勾选 Add README
+   - 不要勾选 Add .gitignore
+   - 创建完成后复制仓库地址
+
+8. 关联远程仓库：
+   git remote add origin https://github.com/你的用户名/zhihu-companion.git
+
+9. 推送：
+   git branch -M main
+   git push -u origin main
+
+四、方式 C：GitHub CLI（可选）
+-----------------------------
+
+如果已安装 GitHub CLI：
+
+gh auth login
+gh repo create zhihu-companion --public --source=. --remote=origin --push
+
+五、上传后检查
+--------------
+
+打开 GitHub 仓库页面，确认：
+
+- [ ] README 能正常显示
+- [ ] src/ 和 electron/ 目录存在
+- [ ] .env.example 存在，但 .env 不存在
+- [ ] release、submission、node_modules、dist 不存在
+- [ ] 仓库页面搜索不到 Access Secret
+- [ ] 安装包没有上传
+
+六、提交给黑客松时
+------------------
+
+GitHub 仓库链接作为可选源码材料提交。
+安装包通过赛事提交页或官方允许的下载渠道提交，不要放进 GitHub。

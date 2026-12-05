@@ -1,0 +1,578 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; padding: 0; height: 100%; }
+
+.app {
+  position: relative; width: 100vw; height: 100vh; overflow: hidden;
+  display: flex; flex-direction: column;
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+/* 导航条 */
+.navbar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 11px;
+  background: rgba(242, 243, 245, .92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(0, 0, 0, .07); flex: 0 0 auto;
+}
+.navbar button {
+  padding: 4px 10px;
+  border: 1px solid rgba(0, 0, 0, .12);
+  background: rgba(255, 255, 255, .8);
+  border-radius: 6px; cursor: pointer; font-size: 13px; color: #444;
+  transition: all .14s;
+}
+.navbar button:hover { background: #e8f3ff; border-color: #0084ff; color: #0084ff; }
+.navbar .url {
+  flex: 1; margin-left: 8px; font-size: 11px; color: #999;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.webview { flex: 1; width: 100%; border: none; display: inline-flex; }
+
+/* ============ 悬浮球：灰白磨砂 ============ */
+.ball {
+  position: fixed; right: 24px; bottom: 120px;
+  width: 56px; height: 56px;
+  border-radius: 50%;
+  /* 白色磨砂：靠深灰描边在知乎白底上立住 */
+  background: rgba(255, 255, 255, .82);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1.5px solid rgba(60, 60, 60, .22);
+  display: flex; align-items: center; justify-content: center;
+  cursor: grab; user-select: none;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, .14),
+    0 4px 12px rgba(0, 0, 0, .12),
+    0 14px 32px rgba(0, 0, 0, .10),
+    inset 0 1px 2px rgba(255, 255, 255, .95);
+  z-index: 9999;
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+.ball:hover {
+  transform: scale(1.07);
+  border-color: rgba(60, 60, 60, .34);
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, .16),
+    0 6px 16px rgba(0, 0, 0, .14),
+    0 20px 44px rgba(0, 0, 0, .12),
+    inset 0 1px 2px rgba(255, 255, 255, 1);
+}
+.ball:active { cursor: grabbing; transform: scale(.93); }
+
+/* 球心图标：深灰线条对话气泡 */
+.ball svg { display: block; }
+
+/* 状态：抓取中 = 旋转进度环 */
+.ball.working { border-color: rgba(0, 132, 255, .45); }
+.ball.working::before {
+  content: '';
+  position: absolute; inset: -3px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: rgba(0, 132, 255, .9);
+  border-right-color: rgba(0, 132, 255, .45);
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 状态：就绪 = 缓慢呼吸的蓝色光晕 */
+.ball.ready { border-color: rgba(0, 132, 255, .4); }
+.ball.ready::after {
+  content: '';
+  position: absolute; inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 132, 255, .32);
+  animation: halo 2.6s ease-out infinite;
+}
+@keyframes halo {
+  0%   { transform: scale(1);    opacity: .75; }
+  70%  { transform: scale(1.3);  opacity: 0; }
+  100% { transform: scale(1.3);  opacity: 0; }
+}
+
+/* 没有评论区时的中性态 */
+.ball.idle { opacity: .9; }
+
+/* 有未读解析结果时的呼吸光环 */
+.ball.ready::after {
+  content: '';
+  position: absolute; inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 132, 255, .35);
+  animation: halo 2.4s ease-out infinite;
+}
+@keyframes halo {
+  0%   { transform: scale(1);    opacity: .7; }
+  70%  { transform: scale(1.28); opacity: 0; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+
+/* ============ 面板与输入条：两处独立定位 ============
+   取消原来的竖排 .dock：面板回到右侧、垂直居中（贴阅读视线），输入条
+   单独水平居中、上移到知乎底部操作栏上方。两块共用同一个 dimmed 状态，
+   淡出/恢复严格同步（不再各自用 :hover 恢复，否则鼠标停在哪块哪块清晰、
+   另一块淡出，观感上就是不同步）。面板铺不透明浅灰（比知乎白底深一档，
+   自然浮起、不抢注意力）；全程不用 backdrop-filter（会糊掉背后正文）。
+   配色与输入条上移量集中在 :root，方便以后换深色/夜间配色和微调。 */
+:root {
+  --panel-bg: #f2f3f5;
+  --panel-bar: #eceef2;
+  /* 输入条离屏幕底边的距离：120px，再上移一档以避开知乎底部操作栏。
+     若本机观感仍遮挡或悬空过多，只改这一个值即可。 */
+  --inputbar-bottom: 120px;
+}
+
+.panel {
+  position: fixed; right: 24px; top: 50%;
+  /* 垂直中线：keyframes 里必须同时带上 translateY(-50%)，否则弹出动画的
+     transform 会覆盖定位、面板会短暂闪到中线以下 */
+  transform: translateY(-50%);
+  width: 360px; max-width: calc(100vw - 48px);
+  background: var(--panel-bg);
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: 18px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
+  display: flex; flex-direction: column; overflow: hidden;
+  /* 稳定高度区间：空状态不再是个横条（下方会有浅灰留白），长对话也
+     不会撑成方块；区间内随内容增长，到上限后 feed 内部滚动。 */
+  min-height: 32vh;
+  max-height: 46vh;
+  z-index: 9998;
+  transform-origin: right center;
+  animation: panelIn .22s cubic-bezier(.22, 1, .36, 1);
+  transition: opacity .35s ease;
+}
+@keyframes panelIn {
+  from { opacity: 0; transform: translateY(-50%) scale(.82) translateY(14px); }
+  to   { opacity: 1; transform: translateY(-50%) scale(1)   translateY(0); }
+}
+
+/* 空闲 1 秒无操作，面板与输入条由同一个 dimmed 状态一起淡出给阅读让路。
+   恢复由 JS 统一驱动（鼠标进入任一块 / 输入框聚焦 / 打字 / 新回复），
+   这里刻意不写 :hover 恢复——否则两块会因鼠标只在一块上而不同步。
+   实底淡出时会连底色一起变淡，背后正文隐约透出，属预期效果。 */
+.panel.dimmed { opacity: .35; }
+
+.phead {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0 8px 0 0;
+  background: var(--panel-bar);
+  border-bottom: 1px solid rgba(0, 0, 0, .07);
+}
+.pclose {
+  background: none; border: none; color: #9ca3af; font-size: 19px;
+  cursor: pointer; line-height: 1; padding: 0 6px;
+}
+.pclose:hover { color: #4b5563; }
+
+/* 综合问答后不再有模式切换，头部改为一行静态标题（比原 tab 行更矮） */
+.ptitle {
+  flex: 1; padding: 8px 14px;
+  font-size: 12px; font-weight: 600; color: #4b5563;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ptitle em {
+  font-style: normal; font-weight: 400; font-size: 11px;
+  color: #9ca3af; margin-left: 6px;
+}
+
+/* 回答选择器 */
+.picker { border-bottom: 1px solid rgba(0, 0, 0, .06); }
+.picker-toggle {
+  width: 100%; padding: 8px 14px;
+  display: flex; justify-content: space-between; align-items: center;
+  background: rgba(0, 132, 255, .07);
+  border: none; cursor: pointer;
+  font-size: 12px; color: #0069cc; text-align: left;
+}
+.picker-toggle:hover { background: rgba(0, 132, 255, .12); }
+.caret { transition: transform .15s; font-size: 10px; }
+.caret.up { transform: rotate(180deg); }
+
+.picker-list {
+  max-height: 180px; overflow-y: auto;
+  background: #ffffff;
+  border-top: 1px solid rgba(0, 0, 0, .05);
+}
+.picker-item {
+  width: 100%; padding: 9px 14px; text-align: left;
+  background: none; border: none; cursor: pointer;
+  border-bottom: 1px solid rgba(0, 0, 0, .04);
+}
+.picker-item:hover { background: rgba(0, 132, 255, .06); }
+.pi-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; color: #374151; margin-bottom: 2px;
+}
+.pi-head span { font-size: 11px; color: #9ca3af; }
+.pi-sum {
+  font-size: 11px; color: #9ca3af; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 密钥配置卡片：未配置时出现在面板顶部 */
+.setup {
+  padding: 12px 14px;
+  background: rgba(255, 247, 230, .75);
+  border-bottom: 1px solid rgba(180, 140, 60, .18);
+}
+.setup-title { font-size: 13px; font-weight: 600; color: #8a6d3b; margin-bottom: 4px; }
+.setup-desc { font-size: 11px; color: #a08a5f; line-height: 1.6; margin-bottom: 9px; }
+.setup-row { display: flex; gap: 7px; }
+.setup-row input {
+  flex: 1; padding: 7px 10px; font-size: 12px;
+  border: 1px solid rgba(180, 140, 60, .3);
+  background: rgba(255, 255, 255, .9);
+  border-radius: 7px; outline: none;
+}
+.setup-row input:focus { border-color: #d4a554; }
+.setup-row button {
+  padding: 7px 16px; font-size: 12px; cursor: pointer;
+  background: #d4a554; color: #fff; border: none; border-radius: 7px;
+}
+.setup-row button:hover { background: #c4954a; }
+.setup-msg { margin-top: 7px; font-size: 11px; color: #b4543b; }
+
+.status {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 14px;
+  background: var(--panel-bar);
+  border-bottom: 1px solid rgba(0, 0, 0, .05);
+  font-size: 11px; color: #6b7280;
+}
+.st-text {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1; margin-right: 8px;
+}
+.st-grow { color: #0084ff; font-style: normal; }
+.st-acts { display: flex; gap: 6px; flex: 0 0 auto; }
+.st-btn {
+  padding: 3px 9px; flex: 0 0 auto;
+  border: 1px solid rgba(0, 0, 0, .09);
+  background: #ffffff;
+  color: #6b7280; border-radius: 5px; cursor: pointer; font-size: 11px;
+}
+.st-btn:hover:not(:disabled) { color: #0084ff; border-color: rgba(0, 132, 255, .4); }
+.st-btn:disabled { opacity: .5; cursor: default; }
+
+/* feed 包裹层：让「↓ 回到最新」按钮相对它绝对定位，浮在消息区底部，
+   不随 feed 内部滚动。min-height:0 保证 flex 项能收缩、overflow 生效。 */
+.feed-wrap {
+  position: relative;
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.feed {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px;
+  /* 透明即可继承 .panel 的浅灰实底，不必再单独铺色 */
+  background: transparent;
+}
+/* 往上滑回看时浮出；点一下才回到最新，不自动把用户拽回底部 */
+.jump-latest {
+  position: absolute; left: 50%; bottom: 10px;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  background: rgba(255, 255, 255, .96);
+  border: 1px solid rgba(0, 132, 255, .32);
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .12);
+  color: #0069cc; font-size: 11px; cursor: pointer;
+  white-space: nowrap; z-index: 2;
+  animation: jumpIn .18s ease;
+}
+.jump-latest:hover { background: #0084ff; border-color: #0084ff; color: #fff; }
+@keyframes jumpIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+/* 空状态示例提问：加纯色填充卡片，避免文字直接压在透出的正文上 */
+.hint {
+  color: #4b5563; font-size: 13px; line-height: 1.8;
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, .07);
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .05);
+}
+.hint-sub {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed rgba(0, 0, 0, .12);
+  font-size: 12px; color: #8b919c; line-height: 1.7;
+}
+
+.msg {
+  margin-bottom: 11px; padding: 11px 14px; border-radius: 13px;
+  font-size: 13px; line-height: 1.8;
+  white-space: pre-wrap; word-break: break-word;
+}
+.msg.user {
+  /* 蓝实色，白字最清晰；不加任何模糊 */
+  background: #0084ff;
+  color: #fff; margin-left: 40px;
+  border-radius: 13px 13px 4px 13px;
+  text-shadow: none;
+}
+/* 回答气泡：不透明纯白实底，文字最干净；绝不加 backdrop-filter，
+   否则会和背后正文叠成一层糊。 */
+.msg.ai {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, .09);
+  border-radius: 13px 13px 13px 4px;
+  color: #2d3138;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .06);
+}
+/* 单条 hover 提亮：只换边框色标出「正在读这条」 */
+.msg.ai:hover { border-color: rgba(0, 132, 255, .38); }
+.msg.sys {
+  background: #fff7e6;
+  color: #8a6d3b; font-size: 12px; text-align: center;
+  padding: 7px 12px;
+}
+
+/* 回忆结果：可点击跳回原文章 */
+.hits { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.hit {
+  text-align: left; padding: 7px 10px;
+  border: 1px solid rgba(0, 132, 255, .25);
+  background: rgba(0, 132, 255, .07);
+  color: #0069cc; border-radius: 7px; cursor: pointer;
+  font-size: 12px; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hit:hover {
+  background: rgba(0, 132, 255, .14);
+  border-color: rgba(0, 132, 255, .45);
+}
+
+/* 引用全部丢失时列出的候选来源：仍可点击查看并跳回原评论 */
+.msg.sys.candidates { text-align: left; }
+.cand-list {
+  display: flex; flex-direction: column; gap: 5px;
+  margin-top: 8px; max-height: 190px; overflow-y: auto;
+}
+.cand {
+  text-align: left; padding: 6px 9px;
+  border: 1px solid rgba(138, 109, 59, .22);
+  background: #ffffff;
+  color: #7a6134; border-radius: 6px; cursor: pointer;
+  font-size: 12px; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cand:hover { background: rgba(255, 247, 230, .95); border-color: rgba(138, 109, 59, .5); }
+
+/* ============ 后台静默读取：拖球命中文章卡片 ============
+   旧的「拖到顶部蓝条重读本页」已移除。现在拖动时把坐标送进主 webview 的
+   guest DOM 做命中检测，命中后在这里画一个描边框 + 「松开读取」标签。
+   框的坐标由渲染层换算成窗口坐标（已加 webview 偏移），直接定位即可。
+   z-index 低于 .ball(9999)，保证小球始终在最上层、不会被框盖住。 */
+.probe-hit {
+  position: fixed;
+  border: 2px solid rgba(0, 132, 255, .9);
+  border-radius: 9px;
+  background: rgba(0, 132, 255, .07);
+  box-shadow: 0 0 0 4px rgba(0, 132, 255, .12);
+  pointer-events: none;
+  z-index: 9996;
+  animation: hitIn .12s ease;
+}
+@keyframes hitIn { from { opacity: 0; } to { opacity: 1; } }
+.probe-label {
+  position: absolute; left: 0; top: -26px;
+  max-width: 420px; padding: 4px 10px;
+  background: rgba(0, 132, 255, .94);
+  color: #fff; font-size: 12px; line-height: 1.5;
+  border-radius: 7px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 2px 8px rgba(0, 72, 140, .28);
+}
+/* 命中卡片贴近视口顶部时，标签改为贴在框内，避免被裁掉 */
+.probe-hit.label-inside .probe-label { top: 6px; left: 6px; }
+/* 问题页多回答：标出当前高亮的是第几个回答，始终贴在框内右上角，
+   不与左上方的「松开读取」标签抢位置 */
+.probe-count {
+  position: absolute; right: 6px; top: 6px;
+  padding: 3px 8px;
+  background: rgba(0, 132, 255, .94);
+  color: #fff; font-size: 11px; line-height: 1.4;
+  border-radius: 6px; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 72, 140, .25);
+}
+
+/* 后台读取用的第二个 webview：必须与主 webview 共享 persist:zhihu 分区，
+   否则知乎登录 cookie 不生效、评论区不渲染。
+   绝不能用 display:none —— 会让 clientHeight=0、innerText 失效，
+   expand.js 里 offsetParent===null 的判断也会跳过所有展开按钮。
+   position:fixed + 移出视口 + opacity:0 仍保留完整布局与渲染。 */
+.bg-webview {
+  position: fixed; left: -10000px; top: 0;
+  width: 1440px; height: 900px;
+  opacity: 0; pointer-events: none; border: none;
+}
+
+/* ============ 结构化回答片段：统一格式 ============ */
+.seg {
+  position: relative;
+  margin-bottom: 11px;
+  padding-left: 11px;
+  line-height: 1.85;
+}
+.seg:last-child { margin-bottom: 0; }
+/* 每段左侧一个淡色竖条，视觉上统一成「要点」 */
+.seg::before {
+  content: '';
+  position: absolute; left: 0; top: .5em; bottom: .35em;
+  width: 2px; border-radius: 1px;
+  background: rgba(0, 132, 255, .28);
+}
+/* 只有一段时不加竖条，避免单段看起来像列表 */
+.msg.ai > .seg:only-child { padding-left: 0; }
+.msg.ai > .seg:only-child::before { display: none; }
+.ref {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+  min-width: 19px; height: 19px; margin-left: 5px; padding: 0 5px;
+  text-shadow: none;             /* 蓝色角标不要白光晕 */
+  background: rgba(0, 132, 255, .12);
+  color: #0084ff;
+  border: 1px solid rgba(0, 132, 255, .28);
+  border-radius: 5px;
+  font-size: 11px; line-height: 1; cursor: pointer;
+  vertical-align: 1px;
+  transition: all .14s;
+}
+.ref:hover {
+  background: #0084ff; color: #fff;
+  border-color: #0084ff;
+  transform: translateY(-1px);
+}
+/* 旧页消息的评论角标：置灰禁用，避免换页后在新的 DOM 里跳错评论。
+   [h n] 走 loadURL 打开原文与当前页无关，不加此态，仍可点。 */
+.ref.stale, .cand.stale {
+  background: rgba(0, 0, 0, .04) !important;
+  color: #9ca3af !important;
+  border-color: rgba(0, 0, 0, .1) !important;
+  cursor: not-allowed;
+  opacity: .65;
+}
+.ref.stale:hover, .cand.stale:hover { transform: none; }
+/* [h n] 历史引用：与评论蓝角标区分，用琥珀色，点击打开看过的文章 */
+.ref.href {
+  background: rgba(138, 109, 59, .12);
+  color: #7a6134;
+  border-color: rgba(138, 109, 59, .32);
+}
+.ref.href:hover {
+  background: #8a6d3b; color: #fff;
+  border-color: #8a6d3b;
+}
+/* 「来自正文」标注：纯文字标签，不可点击，灰色实底 */
+.srctag {
+  display: inline-flex; align-items: center;
+  margin-left: 6px; padding: 1px 7px;
+  background: rgba(0, 0, 0, .05);
+  color: #6b7280;
+  border: 1px solid rgba(0, 0, 0, .08);
+  border-radius: 5px;
+  font-size: 10px; line-height: 1.5; vertical-align: 1px;
+  text-shadow: none;
+}
+
+/* ============ 「先看哪几条」推荐清单 ============
+   与问答共用 .seg / .ref，额外加标题 + 序号，统一成一张整齐的卡片 */
+.msg.ai.rec { padding-top: 10px; }
+.rec-title {
+  display: flex; align-items: baseline; gap: 9px;
+  margin: 0 0 10px; padding-bottom: 9px;
+  border-bottom: 1px solid rgba(0, 132, 255, .14);
+  font-size: 12px; font-weight: 600; color: #4b5563;
+}
+.rec-title span { font-size: 11px; font-weight: 400; color: #9ca3af; }
+.msg.ai.rec > .seg {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-bottom: 9px; padding-left: 11px;
+}
+.msg.ai.rec > .seg:last-child { margin-bottom: 0; }
+/* 只有一条时也保留竖条，避免样式跳变 */
+.msg.ai.rec > .seg:only-child { padding-left: 11px; }
+.msg.ai.rec > .seg:only-child::before { display: block; }
+.rec-idx {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; margin-top: 3px;
+  background: rgba(0, 132, 255, .1);
+  color: #0084ff; border-radius: 50%;
+  font-size: 10px; line-height: 1;
+}
+.seg-text { flex: 1; min-width: 0; }
+
+/* 引用原文浮层 */
+.peek {
+  border-top: 1px solid rgba(0, 0, 0, .06);
+  /* 用户主动展开的原文，用不透明实底保证阅读；
+     面板高度已改为自适应（max-height），百分比上限会失效，改用绝对值 */
+  background: #fffdf7;
+  max-height: 30vh; display: flex; flex-direction: column; flex: 0 0 auto;
+  animation: peekIn .18s ease;
+}
+@keyframes peekIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.peek-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 7px 12px; font-size: 12px; color: #8a6d3b;
+  border-bottom: 1px solid #f0e6d0;
+}
+.peek-head button {
+  background: none; border: none; font-size: 17px;
+  cursor: pointer; color: #8a6d3b; line-height: 1;
+}
+/* 后台读取模式下 [n] 只在面板内预览，不回页面定位，给个明确说明 */
+.peek-tag {
+  margin-left: auto; margin-right: 9px;
+  font-size: 10px; font-weight: 400; color: #a08a5f;
+}
+.peek-meta { padding: 6px 12px 0; font-size: 11px; color: #a08a5f; }
+.peek-body {
+  padding: 4px 12px 10px; font-size: 12px; line-height: 1.7;
+  color: #5a4a2a; overflow-y: auto; white-space: pre-wrap;
+}
+
+/* 输入条：水平居中，但上移到知乎底部操作栏上方（--inputbar-bottom），
+   与右侧面板完全分离；宽度保持 400，不随面板收窄（打字区更宽敞）。
+   独立悬浮，故补一条与面板一致的轻阴影；与面板共用 dimmed 状态同步淡出。 */
+.inputbar {
+  position: fixed; left: 50%; bottom: var(--inputbar-bottom);
+  transform: translateX(-50%);
+  width: 400px; max-width: calc(100vw - 48px);
+  display: flex; gap: 8px; padding: 9px 11px;
+  background: var(--panel-bar);
+  border: 1px solid rgba(0, 0, 0, .08);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
+  z-index: 9998;
+  transition: opacity .35s ease;
+}
+.inputbar.dimmed { opacity: .35; }
+.inputbar input {
+  flex: 1; padding: 9px 12px;
+  border: 1px solid rgba(0, 0, 0, .1);
+  background: #ffffff;
+  text-shadow: none;             /* 输入文字保持干净 */
+  border-radius: 9px; font-size: 13px; outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.inputbar input:focus {
+  border-color: #0084ff;
+  box-shadow: 0 0 0 3px rgba(0, 132, 255, .12);
+}
+.inputbar button {
+  padding: 9px 18px;
+  background: rgba(0, 132, 255, .92); color: #fff;
+  border: none; border-radius: 9px; cursor: pointer; font-size: 13px;
+  transition: background .15s;
+}
+.inputbar button:hover:not(:disabled) { background: #0084ff; }
+.inputbar button:disabled { opacity: .45; cursor: default; }
